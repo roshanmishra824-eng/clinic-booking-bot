@@ -13,7 +13,7 @@ IST = pytz.timezone("Asia/Kolkata")
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./test.db").replace("postgres://", "postgresql://", 1)
 VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "my_secret_verify_123")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GRAPH_BASE = "https://facebook.com"
+GRAPH_BASE = "https://graph.facebook.com/v21.0"
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine)
