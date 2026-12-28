@@ -84,15 +84,20 @@ def seed_demo(virtual_number: str = Query(...), whatsapp_phone_id: str = Query(.
     return {"status": "saved", "clinic": clinic_name}
 
 @app.post("/webhook/missed-call")
-async def missed_call(request: Request):
-    data = dict(await request.form()) if "form" in request.headers.get("content-type", "") else await request.json()
-    caller, vnum = norm_phone(data.get("CallFrom") or data.get("From") or data.get("caller", "")), norm_phone(data.get("To") or data.get("VirtualNumber") or data.get("to", ""))
+async def missed_call(request: Request, caller: str = Query(""), to: str = Query("919876543210")):
+    try:
+        data = dict(await request.form()) if "form" in request.headers.get("content-type", "") else await request.json()
+    except Exception:
+        data = {}
+    c_num = norm_phone(caller or data.get("CallFrom") or data.get("From") or data.get("caller", ""))
+    v_num = norm_phone(to or data.get("To") or data.get("VirtualNumber") or data.get("to", ""))
     db = SessionLocal()
-    c = db.query(Clinic).filter_by(virtual_number=vnum).first() or db.query(Clinic).first()
-    if c and caller:
-        await send_buttons(c, caller, f"Namaste! Thanks for calling *{c.name}*. Our desk is busy. How can we help?", [{"id": "BOOK_NOW", "title": "Book Appointment"}, {"id": "CLINIC_INFO", "title": "Timings & Location"}])
+    c = db.query(Clinic).filter_by(virtual_number=v_num).first() or db.query(Clinic).first()
+    if c and c_num:
+        await send_buttons(c, c_num, f"Namaste! Thanks for calling *{c.name}*. Our desk is busy. How can we help?", [{"id": "BOOK_NOW", "title": "Book Appointment"}, {"id": "CLINIC_INFO", "title": "Timings & Location"}])
     db.close()
-    return {"status": "sent" if (c and caller) else "ignored"}
+    return {"status": "sent" if (c and c_num) else "ignored", "to": c_num}
+
 
 @app.get("/webhook/whatsapp")
 def verify_wa(hub_mode: str = Query(None, alias="hub.mode"), hub_token: str = Query(None, alias="hub.verify_token"), hub_challenge: str = Query(None, alias="hub.challenge")):
