@@ -1,5 +1,4 @@
 import os
-import json
 from datetime import datetime, timedelta
 import pytz
 import httpx
@@ -23,6 +22,7 @@ engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine)
 Base = declarative_base()
 
+
 class Clinic(Base):
     __tablename__ = "clinics"
     id = Column(Integer, primary_key=True, index=True)
@@ -36,6 +36,7 @@ class Clinic(Base):
     doctor_alert_phone = Column(String, default="")
     slot_duration_mins = Column(Integer, default=20)
 
+
 class Appointment(Base):
     __tablename__ = "appointments"
     id = Column(Integer, primary_key=True, index=True)
@@ -48,12 +49,15 @@ class Appointment(Base):
     reminder_sent = Column(Boolean, default=False)
     review_sent = Column(Boolean, default=False)
 
+
 class ProcessedEvent(Base):
     __tablename__ = "processed_events"
     event_id = Column(String, primary_key=True)
 
+
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title="Clinic Missed-Call & WhatsApp Engine")
+
 
 def normalize_phone(raw: str) -> str:
     digits = "".join(filter(str.isdigit, raw or ""))
@@ -63,6 +67,7 @@ def normalize_phone(raw: str) -> str:
         return "91" + digits[1:]
     return digits
 
+
 async def send_whatsapp_payload(phone_id: str, token: str, payload: dict):
     url = f"https://facebook.com{phone_id}/messages"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
@@ -70,8 +75,12 @@ async def send_whatsapp_payload(phone_id: str, token: str, payload: dict):
         res = await client.post(url, headers=headers, json=payload)
         return res.json()
 
+
 async def send_buttons(clinic: Clinic, to_phone: str, body_text: str, buttons: list):
-    btn_objs = [{"type": "reply", "reply": {"id": b["id"], "title": b["title"][:20]}} for b in buttons[:3]]
+    btn_objs = [
+        {"type": "reply", "reply": {"id": b["id"], "title": b["title"][:20]}}
+        for b in buttons[:3]
+    ]
     payload = {
         "messaging_product": "whatsapp",
         "to": to_phone,
@@ -84,6 +93,7 @@ async def send_buttons(clinic: Clinic, to_phone: str, body_text: str, buttons: l
     }
     return await send_whatsapp_payload(clinic.whatsapp_phone_id, clinic.whatsapp_token, payload)
 
+
 async def send_text(clinic: Clinic, to_phone: str, text: str):
     payload = {
         "messaging_product": "whatsapp",
@@ -92,6 +102,7 @@ async def send_text(clinic: Clinic, to_phone: str, text: str):
         "text": {"body": text},
     }
     return await send_whatsapp_payload(clinic.whatsapp_phone_id, clinic.whatsapp_token, payload)
+
 
 def classify_intent_ai(user_text: str) -> str:
     if not GEMINI_API_KEY:
@@ -108,9 +119,11 @@ def classify_intent_ai(user_text: str) -> str:
     except Exception:
         return "BOOK"
 
+
 @app.get("/")
 def health():
     return {"status": "running", "time_ist": datetime.now(IST).isoformat()}
+
 
 @app.post("/seed-demo")
 def seed_demo_clinic(
@@ -119,7 +132,7 @@ def seed_demo_clinic(
     whatsapp_token: str = Query(...),
     clinic_name: str = Query("Smile Care Dental Clinic"),
     calendar_id: str = Query(""),
-    gmb_review_link: str = Query("https://google.com")
+    gmb_review_link: str = Query("https://google.com"),
 ):
     db = SessionLocal()
     clinic = db.query(Clinic).filter_by(whatsapp_phone_id=whatsapp_phone_id).first()
@@ -143,9 +156,14 @@ def seed_demo_clinic(
     db.close()
     return {"status": "saved", "clinic": clinic_name}
 
+
 @app.post("/webhook/missed-call")
 async def missed_call_webhook(request: Request):
-    data = dict(await request.form()) if "form" in request.headers.get("content-type", "") else await request.json()
+    data = (
+        dict(await request.form())
+        if "form" in request.headers.get("content-type", "")
+        else await request.json()
+    )
     caller = normalize_phone(data.get("CallFrom") or data.get("From") or data.get("caller", ""))
     virtual_num = normalize_phone(data.get("To") or data.get("VirtualNumber") or data.get("to", ""))
 
@@ -159,12 +177,18 @@ async def missed_call_webhook(request: Request):
         f"Namaste! Thanks for calling *{clinic.name}*. "
         f"Our desk is currently assisting a patient. How can we help you right now?"
     )
-    await send_buttons(clinic, caller, msg, [
-        {"id": "BOOK_NOW", "title": "Book Appointment"},
-        {"id": "CLINIC_INFO", "title": "Timings & Location"},
-    ])
+    await send_buttons(
+        clinic,
+        caller,
+        msg,
+        [
+            {"id": "BOOK_NOW", "title": "Book Appointment"},
+            {"id": "CLINIC_INFO", "title": "Timings & Location"},
+        ],
+    )
     db.close()
     return {"status": "sent", "to": caller}
+
 
 @app.get("/webhook/whatsapp")
 def verify_whatsapp(
@@ -175,6 +199,7 @@ def verify_whatsapp(
     if hub_mode == "subscribe" and hub_token == VERIFY_TOKEN:
         return PlainTextResponse(content=hub_challenge, status_code=200)
     raise HTTPException(status_code=403, detail="Verification failed")
+
 
 @app.post("/webhook/whatsapp")
 async def receive_whatsapp(request: Request):
@@ -212,7 +237,9 @@ async def receive_whatsapp(request: Request):
             slot_iso = btn_id.replace("SLOT_", "", 1)
             start_dt = datetime.fromisoformat(slot_iso)
             end_dt = start_dt + timedelta(minutes=clinic.slot_duration_mins)
-            ev_id = create_calendar_event(clinic.google_calendar_id, slot_iso, clinic.slot_duration_mins, sender)
+            ev_id = create_calendar_event(
+                clinic.google_calendar_id, slot_iso, clinic.slot_duration_mins, sender
+            )
             appt = Appointment(
                 clinic_id=clinic.id,
                 patient_phone=sender,
@@ -224,21 +251,25 @@ async def receive_whatsapp(request: Request):
             db.commit()
             pretty_time = start_dt.astimezone(IST).strftime("%A, %d %b at %I:%M %p")
             await send_text(
-                clinic, sender,
-                f"✅ *Appointment Confirmed!*\n\nClinic: *{clinic.name}*\nTime: *{pretty_time}*\nLocation: {clinic.clinic_address}\n\nWe will remind you 2 hours before your visit."
+                clinic,
+                sender,
+                f"✅ *Appointment Confirmed!*\n\nClinic: *{clinic.name}*\nTime: *{pretty_time}*\nLocation: {clinic.clinic_address}\n\nWe will remind you 2 hours before your visit.",
             )
             return {"status": "booked"}
 
         if btn_id == "FEEDBACK_GOOD":
             await send_text(
-                clinic, sender,
-                f"Thank you so much! 🙏 It takes 10 seconds to support us on Google Maps:\n{clinic.gmb_review_link}"
+                clinic,
+                sender,
+                f"Thank you so much! 🙏 It takes 10 seconds to support us on Google Maps:\n{clinic.gmb_review_link}",
             )
             return {"status": "review_sent"}
 
         if btn_id == "FEEDBACK_BAD":
-            await send_text(clinic, sender, "We are sorry your visit wasn't 5-star. Our senior doctor has been notified personally.")
+            await send_text(
+                clinic,
+                sender,
+                "We are sorry your visit wasn't 5-star. Our senior doctor has been notified personally.",
+            )
             if clinic.doctor_alert_phone:
-                await send_text(clinic, clinic.doctor_alert_phone, f"⚠️ Patient {sender} reported an issue at {clinic.name}.")
-            return {"status": "alert_sent"}
-
+                await send_text(
